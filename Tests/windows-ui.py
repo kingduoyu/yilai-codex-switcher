@@ -58,7 +58,10 @@ with tempfile.TemporaryDirectory(prefix="yilai-ui-regression-") as fixture:
         models = u.GetDlgItem(window, 1010)
         updater = u.GetDlgItem(window, 1007)
         assert models and updater and u.GetDlgItem(window, 1008), "Update controls missing"
-        catalog = json.loads((Path(__file__).resolve().parents[1] / "model-catalog.json").read_text(encoding="utf8"))
+        embedded = (Path(__file__).resolve().parents[1] / "Sources/ConfigRewrite/model_catalog_data.hpp").read_text(encoding="utf8")
+        match = re.search(r'R"YILAI\((.*?)\)YILAI"', embedded, re.DOTALL)
+        assert match, "Embedded model catalog missing"
+        catalog = json.loads(match.group(1))
         assert u.SendMessageW(models, 0x0146, 0, 0) == len(catalog["models"]) + 1, "Model dropdown is incomplete"
         for index, model in enumerate(catalog["models"], 1):
             label = c.create_unicode_buffer(256)

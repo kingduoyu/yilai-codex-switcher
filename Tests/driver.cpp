@@ -35,8 +35,8 @@ int wmain(int argc, wchar_t **argv) {
       std::cout << utf8(result.message) << '\n';
       return 0;
     }
-    if (name != L"configure" && name != L"cleanup" && name != L"official") return 2;
-    auto action = name == L"configure" ? app::Action::Configure : name == L"official" ? app::Action::Official : app::Action::Cleanup;
+    if (name != L"configure" && name != L"cleanup" && name != L"official" && name != L"update-models") return 2;
+    auto action = name == L"configure" ? app::Action::Configure : name == L"official" ? app::Action::Official : name == L"update-models" ? app::Action::UpdateModels : app::Action::Cleanup;
     const auto result = app::run(action, std::filesystem::absolute(argv[2]),
         L"sk-isolated-test-only", false,
         argc == 4 ? (std::wstring(argv[3]) == L"--auto-runtime"
