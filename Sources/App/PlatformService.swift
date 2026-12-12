@@ -42,7 +42,6 @@ private final class DiagnosticLog {
     func event(_ stage: String, _ message: String) {
         switch stage {
         case "acquire_lock": lastMainStage = "检查配置目录占用"
-        case "checking_apps": lastMainStage = "检查后台程序"
         case "prepare_sources": lastMainStage = "识别配置来源"
         case "apply_sources": lastMainStage = "处理连接覆盖配置"
         case "verify_sources": lastMainStage = "核验实际生效连接"
@@ -116,21 +115,6 @@ final class PlatformService {
         return catalog
     }
 
-    private func closed() throws {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        process.arguments = ["-x", "(Codex|codex|cc-switch|CC Switch)"]
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 || process.terminationStatus == 1 else {
-            throw AppError(message: "无法检查后台程序（pgrep 退出码 \(process.terminationStatus)），未做修改。")
-        }
-        guard process.terminationStatus == 1 else {
-            throw AppError(message: "请完全退出 Codex 和 CC-Switch 后再操作；关闭窗口后也请检查后台进程。")
-        }
-    }
 
     private func regular(_ url: URL) throws {
         // Check symbolic links before existence: a dangling link is still unsafe.
@@ -192,7 +176,7 @@ final class PlatformService {
         else if files.fileExists(atPath: url.path) { try regular(url); try files.removeItem(at: url) }
     }
 
-    func updateCatalog(_ data: Data, sha256: String, requireClosed: Bool = true) throws -> OperationOutcome {
+    func updateCatalog(_ data: Data, sha256: String) throws -> OperationOutcome {
         var lockError: UnsafeMutablePointer<CChar>?
         let lock = root.path.withCString { yilai_operation_lock($0, &lockError) }
         defer { if let lockError { yilai_config_free(lockError) } }
@@ -200,7 +184,6 @@ final class PlatformService {
             throw AppError(message: lockError.map { String(cString: $0) } ?? "另一个配置器正在操作此目录，请稍后重试。")
         }
         defer { yilai_operation_unlock(lock) }
-        if requireClosed { try closed() }
         try UpdateProtocol.verifyDigest(data, expected: sha256)
         let updated = try UpdateProtocol.catalog(data)
         let builtin = try UpdateProtocol.builtinCatalog()
@@ -213,7 +196,6 @@ final class PlatformService {
             let existing = try UpdateProtocol.catalog(before)
             try updated.requireIncluding(existing.ids)
         }
-        if requireClosed { try closed() }
         guard try snapshot(catalogURL) == before else {
             throw AppError(message: "模型目录已被其他程序改动，请关闭后重试。")
         }
@@ -253,7 +235,7 @@ final class PlatformService {
         guard linked == 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
     }
 
-    func run(_ operation: Operation, key: String = "", requireClosed: Bool = true, runtimeOverride: String = "") throws -> OperationOutcome {
+    func run(_ operation: Operation, key: String = "", probeRuntime: Bool = true, runtimeOverride: String = "") throws -> OperationOutcome {
         let log = DiagnosticLog(root: root, operation: operation, key: key.trimmingCharacters(in: .whitespacesAndNewlines))
         do {
             log.event("acquire_lock", "Acquiring exclusive operation lock for this Codex home")
@@ -264,7 +246,7 @@ final class PlatformService {
                 throw AppError(message: lockError.map { String(cString: $0) } ?? "另一个配置器正在操作此目录，请稍后重试。")
             }
             defer { yilai_operation_unlock(lock) }
-            let result = try runOperation(operation, key: key, requireClosed: requireClosed, runtimeOverride: runtimeOverride, log: log)
+            let result = try runOperation(operation, key: key, probeRuntime: probeRuntime, runtimeOverride: runtimeOverride, log: log)
             _ = log.finish(success: true, message: "Operation completed")
             return result
         } catch {
@@ -275,9 +257,7 @@ final class PlatformService {
         }
     }
 
-    private func runOperation(_ operation: Operation, key: String, requireClosed: Bool, runtimeOverride: String, log: DiagnosticLog) throws -> OperationOutcome {
-        log.event("checking_apps", requireClosed ? "Checking Codex and CC-Switch processes" : "Synthetic-home test: process check skipped")
-        if requireClosed { try closed() }
+    private func runOperation(_ operation: Operation, key: String, probeRuntime: Bool, runtimeOverride: String, log: DiagnosticLog) throws -> OperationOutcome {
         if operation == .official {
             log.event("prepare_config", "Validating official configuration update")
             let beforeConfig = try snapshot(config)
@@ -436,7 +416,7 @@ final class PlatformService {
             throw error
         }
         var effectiveIssue = ""
-        if requireClosed || !runtimeOverride.isEmpty {
+        if probeRuntime || !runtimeOverride.isEmpty {
             log.event("verify_effective", "Reading the final effective Codex configuration")
             var sourceError: UnsafeMutablePointer<CChar>?
             let sources = root.path.withCString { home in
@@ -552,7 +532,7 @@ func selfTest() throws {
         defer { yilai_operation_unlock(heldLock) }
         for operation in Operation.allCases {
             var rejected = false
-            do { _ = try service.run(operation, key: "sk-test-key", requireClosed: false) }
+            do { _ = try service.run(operation, key: "sk-test-key", probeRuntime: false) }
             catch { rejected = true }
             try check(rejected, "Concurrent operation was not rejected: \(operation)")
             try check(try text("config.toml") == config && text("auth.json") == auth, "Concurrent operation changed configuration or auth")
@@ -627,7 +607,7 @@ func selfTest() throws {
         try Data(auth.utf8).write(to: warningRoot.appendingPathComponent("auth.json"))
         let warningService = PlatformService(root: warningRoot)
         let warning = try warningService.run(
-            .configure, key: "sk-test-key", requireClosed: false,
+            .configure, key: "sk-test-key", probeRuntime: false,
             runtimeOverride: root.appendingPathComponent("missing-codex-runtime").path)
         try check(warning.warning && warning.message.contains("API 已配置并保留"), "Probe failure was not shown as a committed warning")
         try check(warningService.mode() == "易来 API" && !files.fileExists(atPath: warningRoot.appendingPathComponent("auth.json").path), "Probe failure rolled back the primary connection")
@@ -641,7 +621,7 @@ func selfTest() throws {
     }
     defer { _ = chflags(authPath, 0) }
     var failed = false
-    do { _ = try service.run(.configure, key: "sk-test-key", requireClosed: false) }
+    do { _ = try service.run(.configure, key: "sk-test-key", probeRuntime: false) }
     catch { failed = true }
     _ = chflags(authPath, 0)
     try check(try failed && text("config.toml") == config && text("auth.json") == auth, "Locked auth switch rollback failed")
@@ -650,7 +630,7 @@ func selfTest() throws {
 
     // Configuration succeeds even with opaque or malformed history/database files.
     // This also verifies that a failed operation released its exclusive lock.
-    _ = try service.run(.configure, key: "sk-test-key", requireClosed: false)
+    _ = try service.run(.configure, key: "sk-test-key", probeRuntime: false)
     try check(service.mode() == "易来 API", "API switch did not select Yilai")
     try check(!files.fileExists(atPath: authPath), "API switch retained auth")
     let configured = try text("config.toml")
@@ -659,7 +639,7 @@ func selfTest() throws {
     try check(configured.contains("approval_policy = \"never\"") && configured.contains("sandbox_mode = \"danger-full-access\""), "API switch did not preserve the desktop full-access mode")
     try check(try text("yilai-model-catalog.json") == String(cString: yilai_model_catalog()), "Managed catalog bytes differ")
     try checkUntouchedFiles()
-    _ = try service.run(.configure, key: "sk-test-key", requireClosed: false)
+    _ = try service.run(.configure, key: "sk-test-key", probeRuntime: false)
     try check(try text("config.toml") == configured, "API configuration is not idempotent")
     try checkUntouchedFiles()
     try check(try text("auth.json.yilai-disabled") == "keep disabled auth" && text("auth.json.yilai-session-test") == "keep session auth" && text("yilai-switcher-backup/manifest.json") == "keep manifest", "Switch touched unrelated backups")
@@ -675,7 +655,7 @@ func selfTest() throws {
         let officialAuth = Data("{\"auth_mode\":\"chatgpt\",\"tokens\":{\"access_token\":\"test-official-access\",\"refresh_token\":\"test-official-refresh\",\"account_id\":\"test-account\"}}".utf8)
         try originalConfig.write(to: configURL)
         try officialAuth.write(to: authURL)
-        _ = try officialService.run(.official, requireClosed: false)
+        _ = try officialService.run(.official, probeRuntime: false)
         try check(officialService.mode() == "OpenAI 官方", "Official switch did not select OpenAI")
         try check(try Data(contentsOf: authURL) == officialAuth, "Official switch changed auth")
 
@@ -686,7 +666,7 @@ func selfTest() throws {
         for (invalidConfig, expectedError) in invalidConfigs {
             try invalidConfig.write(to: configURL)
             var failureMessage = ""
-            do { _ = try officialService.run(.official, requireClosed: false) }
+            do { _ = try officialService.run(.official, probeRuntime: false) }
             catch { failureMessage = error.localizedDescription }
             try check(failureMessage.contains(expectedError), "Official switch did not reject invalid configuration")
             try check(try Data(contentsOf: configURL) == invalidConfig, "Rejected official input changed configuration")
@@ -702,7 +682,7 @@ func selfTest() throws {
         for priorConfig in priorConfigs {
             if let priorConfig { try priorConfig.write(to: configURL) }
             else if files.fileExists(atPath: configURL.path) { try files.removeItem(at: configURL) }
-            let warning = try officialService.run(.official, requireClosed: false)
+            let warning = try officialService.run(.official, probeRuntime: false)
             try check(!warning.warning && officialService.mode() == "OpenAI 官方", "Official history warning rolled back the switch")
             try check(try Data(contentsOf: authURL) == officialAuth, "Official history warning changed auth")
             try check(try Data(contentsOf: pendingURL) == pendingData, "Official history warning changed its pending pointer")
@@ -715,7 +695,7 @@ func selfTest() throws {
         let apiPending = apiWarningRoot.appendingPathComponent("yilai-history-backups/pending.json")
         try files.createDirectory(at: apiPending.deletingLastPathComponent(), withIntermediateDirectories: true)
         try pendingData.write(to: apiPending)
-        let apiWarning = try apiWarningService.run(.configure, key: "sk-isolated-api-warning", requireClosed: false)
+        let apiWarning = try apiWarningService.run(.configure, key: "sk-isolated-api-warning", probeRuntime: false)
         try check(!apiWarning.warning && apiWarningService.mode() == "易来 API", "API history warning rolled back the primary configuration")
         try check(!files.fileExists(atPath: apiWarningRoot.appendingPathComponent("auth.json").path), "API history warning restored deleted auth")
         try check(try Data(contentsOf: apiPending) == pendingData, "API history warning changed its pending pointer")
@@ -724,7 +704,7 @@ func selfTest() throws {
         try files.createDirectory(at: malformedSession.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("not-json\n".utf8).write(to: malformedSession)
         try officialAuth.write(to: apiWarningRoot.appendingPathComponent("auth.json"))
-        let skippedWarning = try apiWarningService.run(.configure, key: "sk-isolated-api-warning", requireClosed: false)
+        let skippedWarning = try apiWarningService.run(.configure, key: "sk-isolated-api-warning", probeRuntime: false)
         try check(!skippedWarning.warning && apiWarningService.mode() == "易来 API", "Skipped malformed history blocked API configuration")
         try check(!files.fileExists(atPath: apiWarningRoot.appendingPathComponent("auth.json").path), "Skipped malformed history restored deleted auth")
         try check(try String(contentsOf: malformedSession, encoding: .utf8) == "not-json\n", "Skipped malformed history file was modified")
@@ -733,14 +713,14 @@ func selfTest() throws {
     // Reset is a reversible rename; it must preserve config bytes, auth and history.
     try put("auth.json", auth)
     let beforeReset = try text("config.toml")
-    _ = try service.run(.cleanup, requireClosed: false)
+    _ = try service.run(.cleanup, probeRuntime: false)
     try check(!files.fileExists(atPath: root.appendingPathComponent("config.toml").path), "Reset retained active config")
     let renamed = try files.contentsOfDirectory(at: root, includingPropertiesForKeys: nil).filter { $0.lastPathComponent.hasPrefix("config.toml.disabled-") }
     try check(renamed.count == 1, "Reset did not create exactly one disabled config")
     try check(try String(contentsOf: renamed[0], encoding: .utf8) == beforeReset, "Reset changed saved config bytes")
     try check(try text("auth.json") == auth, "Reset changed auth")
     try checkUntouchedFiles()
-    _ = try service.run(.cleanup, requireClosed: false)
+    _ = try service.run(.cleanup, probeRuntime: false)
     try check(try text("auth.json") == auth, "Empty reset changed auth")
     try checkUntouchedFiles()
 
@@ -748,7 +728,7 @@ func selfTest() throws {
     let malformed = "experimental_bearer_token = 'sk-test-key\n"
     try put("config.toml", malformed)
     var safeError = ""
-    do { _ = try service.run(.configure, key: "sk-test-key", requireClosed: false) }
+    do { _ = try service.run(.configure, key: "sk-test-key", probeRuntime: false) }
     catch { safeError = error.localizedDescription }
     try check(!safeError.isEmpty && !safeError.contains("sk-test-key"), "Displayed error leaked API key")
     try check(try text("config.toml") == malformed && text("auth.json") == auth, "Invalid config changed state")

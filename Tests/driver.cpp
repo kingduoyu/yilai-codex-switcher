@@ -31,7 +31,7 @@ int wmain(int argc, wchar_t **argv) {
       std::ifstream input(std::filesystem::path(argv[3]), std::ios::binary);
       if (!input) return 2;
       std::string data((std::istreambuf_iterator<char>(input)), {});
-      auto result = app::installModelCatalog(std::filesystem::absolute(argv[2]), data, false);
+      auto result = app::installModelCatalog(std::filesystem::absolute(argv[2]), data);
       std::cout << utf8(result.message) << '\n';
       return 0;
     }

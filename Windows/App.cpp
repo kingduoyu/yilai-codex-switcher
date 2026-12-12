@@ -197,7 +197,7 @@ void paint(HWND window, HDC dc) {
        failed ? RGB(177, 67, 56) : warning ? RGB(161, 98, 7) : Muted);
   text(dc, statusText, {32, 448, 708, 558}, bodyFont, statusColor,
        DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
-  text(dc, L"操作前请退出 Codex 和 CC-Switch", {28, 582, 420, 608}, smallFont,
+  text(dc, L"操作完成后请重启 Codex", {28, 582, 420, 608}, smallFont,
        Muted);
 }
 void drawButton(const DRAWITEMSTRUCT &item) {
@@ -600,12 +600,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
       const std::wstring state(argv[i]);
       if (state == L"--update-state") {
         latest.available = true;
-        latest.version = L"v3.4.2";
-        SetWindowTextW(GetDlgItem(window, Software), L"有新版本 v3.4.2");
+        latest.version = L"v3.4.3";
+        SetWindowTextW(GetDlgItem(window, Software), L"有新版本 v3.4.3");
         updateText = L"新版本可用";
       } else if (state == L"--error-state") {
         failed = true;
-        statusText = L"检查后台程序失败：请完全退出 Codex 和 CC-Switch 后再操作；关闭窗口后也请检查后台进程。";
+        statusText = L"更新模型失败：无法写入模型目录，请检查文件权限后重试。";
       } else if (state == L"--warning-state") {
         warning = true;
         statusText = L"API 已配置并保留，但功能探测未完全通过：生图开关未生效（来源：项目 .codex/config.toml）。不会回滚连接，请截图此提示。";

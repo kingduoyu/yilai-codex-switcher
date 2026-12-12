@@ -51,7 +51,7 @@ struct ValidatedCatalog {
 }
 
 enum UpdateProtocol {
-    static let version = "3.4.2"
+    static let version = "3.4.3"
     static let bundleID = "com.yilai.codex-switcher"
     static let asset = "YilaiCodexSwitcher-macOS-universal.zip"
     static let releaseURL = URL(string: "https://api.github.com/repos/kingduoyu/yilai-codex-switcher/releases/latest")!
@@ -784,15 +784,15 @@ func updateSelfTest() throws {
     try originalAuth.write(to: authURL)
     try originalHistory.write(to: historyURL)
     try check(Set(service.modelCatalog().map(\.slug)) == builtin.ids, "Absent catalog did not fall back to builtin")
-    _ = try service.updateCatalog(expandedData, sha256: UpdateProtocol.digest(expandedData), requireClosed: false)
+    _ = try service.updateCatalog(expandedData, sha256: UpdateProtocol.digest(expandedData))
     try check(try Data(contentsOf: configURL) == originalConfig && Data(contentsOf: authURL) == originalAuth &&
               Data(contentsOf: historyURL) == originalHistory && service.mode() == "OpenAI 官方", "Independent model update touched configuration, auth or history")
     try check(service.modelCatalog().contains { $0.slug == newID }, "Installed model list did not refresh")
     try rejected("Digest mismatch updated the catalog") {
-        _ = try service.updateCatalog(builtin.data, sha256: digest, requireClosed: false)
+        _ = try service.updateCatalog(builtin.data, sha256: digest)
     }
     try rejected("Catalog update removed an installed model") {
-        _ = try service.updateCatalog(builtin.data, sha256: UpdateProtocol.digest(builtin.data), requireClosed: false)
+        _ = try service.updateCatalog(builtin.data, sha256: UpdateProtocol.digest(builtin.data))
     }
     do {
         var failure: UnsafeMutablePointer<CChar>?
@@ -801,18 +801,18 @@ func updateSelfTest() throws {
         guard let lock else { throw AppError(message: "Cannot acquire catalog fixture lock") }
         defer { yilai_operation_unlock(lock) }
         try rejected("Model update bypassed the operation lock") {
-            _ = try service.updateCatalog(expandedData, sha256: UpdateProtocol.digest(expandedData), requireClosed: false)
+            _ = try service.updateCatalog(expandedData, sha256: UpdateProtocol.digest(expandedData))
         }
     }
     try check(try Data(contentsOf: catalogURL) == expandedData, "Rejected update changed the catalog")
     try files.removeItem(at: authURL)
-    _ = try service.run(.configure, key: "sk-swift-update-fixture", requireClosed: false)
+    _ = try service.run(.configure, key: "sk-swift-update-fixture", probeRuntime: false)
     let configured = try String(contentsOf: configURL, encoding: .utf8)
     try check(configured.contains("gpt-swift-update-test"), "Configuration did not preserve a model from the updated catalog")
     try check(try Data(contentsOf: catalogURL) == expandedData && Data(contentsOf: historyURL) == originalHistory,
               "Configuration replaced the updated catalog or changed history")
     try Data("old-catalog-sentinel".utf8).write(to: catalogURL)
     try check(Set(service.modelCatalog().map(\.slug)) == builtin.ids, "Corrupt catalog list did not fall back to builtin")
-    _ = try service.run(.configure, key: "sk-swift-update-fixture", requireClosed: false)
+    _ = try service.run(.configure, key: "sk-swift-update-fixture", probeRuntime: false)
     try check(try Data(contentsOf: catalogURL) == builtin.data, "Configuration did not repair the corrupt catalog with builtin data")
 }

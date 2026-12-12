@@ -278,7 +278,7 @@ struct Content: View {
 
             Spacer(minLength: 0)
             HStack {
-                Text("操作前退出 Codex 和 CC-Switch")
+                Text("操作完成后请重启 Codex")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -333,8 +333,8 @@ final class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApplication.shared.activate(ignoringOtherApps: true)
         if let index = CommandLine.arguments.firstIndex(of: "--screenshot"), CommandLine.arguments.count > index + 1 {
             if CommandLine.arguments.contains("--update-state") {
-                controller.release = SoftwareRelease(available: true, version: "v3.4.2", notes: "", url: nil, sha256: nil, size: nil)
-                controller.updateMessage = "有新版本 v3.4.2"
+                controller.release = SoftwareRelease(available: true, version: "v3.4.3", notes: "", url: nil, sha256: nil, size: nil)
+                controller.updateMessage = "有新版本 v3.4.3"
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
                 guard let view = window.contentView, let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { exit(1) }

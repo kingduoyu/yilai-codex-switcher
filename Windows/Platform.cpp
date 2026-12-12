@@ -14,7 +14,6 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <sstream>
-#include <tlhelp32.h>
 #include <vector>
 #include <wrl/client.h>
 namespace app {
@@ -121,23 +120,6 @@ void atomic(const fs::path &p, const std::string &data, bool replace = true) {
     throw std::runtime_error(windowsFailure("无法写入连接配置", failureCode));
   }
 }
-void requireAppsClosed() {
-  HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-  ensure(snapshot != INVALID_HANDLE_VALUE, "Cannot check running applications");
-  PROCESSENTRY32W process{};
-  process.dwSize = sizeof(process);
-  bool running = false;
-  if (Process32FirstW(snapshot, &process))
-    do {
-      if (_wcsicmp(process.szExeFile, L"Codex.exe") == 0 ||
-          _wcsicmp(process.szExeFile, L"cc-switch.exe") == 0)
-        running = true;
-    } while (Process32NextW(snapshot, &process));
-  CloseHandle(snapshot);
-  ensure(
-      !running,
-      "请完全退出 Codex 和 CC-Switch 后再操作；关闭窗口后也请检查后台进程。");
-}
 using Buffer = std::unique_ptr<char, decltype(&yilai_config_free)>;
 std::string desktopMode(const fs::path &root) {
   try {
@@ -241,17 +223,16 @@ static RunResult writeModelCatalog(const fs::path &root, const std::string &data
   return {L"已更新 " + std::to_wstring(incoming["models"].size()) +
           L" 个模型。" + (api ? L"请重新打开 Codex。" : L"配置易来 API 后生效。"), false};
 }
-RunResult installModelCatalog(const fs::path &root, const std::string &data, bool closed) {
+RunResult installModelCatalog(const fs::path &root, const std::string &data) {
   char *error = nullptr;
   std::unique_ptr<YilaiOperationLock, decltype(&yilai_operation_unlock)> lock(
       yilai_operation_lock(utf8(root.wstring()).c_str(), &error), yilai_operation_unlock);
   Buffer detail(error, yilai_config_free);
   ensure(lock != nullptr, detail ? detail.get() : "无法取得操作锁");
-  if (closed) requireAppsClosed();
   return writeModelCatalog(root, data);
 }
 static RunResult perform(Action action, const fs::path &root,
-                         const std::wstring &input, bool closed,
+                         const std::wstring &input, bool probeRuntime,
                          OperationLog &log,
                          const fs::path &runtimeOverride) {
   log.step("lock_operation", "检查其他配置器操作");
@@ -260,9 +241,6 @@ static RunResult perform(Action action, const fs::path &root,
       yilai_operation_lock(utf8(root.wstring()).c_str(), &lockError), yilai_operation_unlock);
   Buffer lockDetail(lockError, yilai_config_free);
   ensure(operationLock != nullptr, lockDetail ? lockDetail.get() : "无法取得操作锁");
-  log.step("checking_apps", "检查后台程序");
-  if (closed)
-    requireAppsClosed();
   const auto config = root / L"config.toml";
   if (action == Action::UpdateModels) {
     log.step("download_catalog", "下载并校验模型目录");
@@ -414,7 +392,7 @@ static RunResult perform(Action action, const fs::path &root,
     throw;
   }
   std::string effectiveIssue;
-  if (closed || !runtimeOverride.empty()) {
+  if (probeRuntime || !runtimeOverride.empty()) {
     log.step("verify_effective", "核验最终生效配置");
     char *sourceError = nullptr;
     const auto runtime = runtimeOverride.empty() ? std::string() : utf8(runtimeOverride.wstring());
@@ -447,14 +425,14 @@ static RunResult perform(Action action, const fs::path &root,
   return {L"API 已配置，最终探测确认连接、模型和生图均已生效。请重新打开 Codex。", false};
 }
 RunResult run(Action action, const fs::path &root, const std::wstring &input,
-              bool closed, const fs::path &runtimeOverride,
+              bool probeRuntime, const fs::path &runtimeOverride,
               std::function<void(const std::wstring &)> progress) {
   const char *name = action == Action::Configure ? "configure_api" : action == Action::Official ? "official" : action == Action::UpdateModels ? "update_models" : "reset_config";
   OperationLog log{yilai_diagnostic_begin(utf8(root.wstring()).c_str(), name,
                                           utf8(input).c_str())};
   log.progress = std::move(progress);
   try {
-    auto result = perform(action, root, input, closed, log, runtimeOverride);
+    auto result = perform(action, root, input, probeRuntime, log, runtimeOverride);
     yilai_diagnostic_end(log.context, 1, "操作完成");
     return result;
   } catch (const std::exception &error) {
