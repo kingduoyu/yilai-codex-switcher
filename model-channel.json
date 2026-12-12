@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "revision": 3,
-  "sha256": "beadb5ae84306b9fb2416e4d7eb3d6e43d445b269de81e6670e36d419e8318c9",
-  "url": "https://raw.githubusercontent.com/kingduoyu/yilai-codex-switcher/8ec36ecbe06167e941e923f64c142ca541f589da/model-catalog.json"
+  "revision": 4,
+  "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
+  "url": "https://raw.githubusercontent.com/kingduoyu/yilai-codex-switcher/7c7144fdd767177cb66754879ababde79857029e/model-catalog.json"
 }
