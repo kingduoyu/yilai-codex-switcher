@@ -68,7 +68,8 @@ try{
  server=await new Server().init();
  const models=await server.request('model/list',{includeHidden:false,limit:100});
  facts.models=models.data.map(m=>m.model??m.id);
- assert.deepEqual([...facts.models].sort(),['gpt-5.6-sol','gpt-6-sol','gpt-6.1-sol','gpt-5.6-terra','gpt-6-astra'].sort());
+ const expected=JSON.parse(await readFile(new URL('../model-catalog.json',import.meta.url),'utf8')).models;
+ assert.deepEqual([...facts.models].sort(),expected.map(m=>m.slug).sort());
  for(const id of ['gpt-5.6-sol','gpt-6-sol','gpt-6.1-sol','gpt-5.6-terra','gpt-6-astra'])assert(facts.models.includes(id));
  const effective=(await server.request('config/read',{includeLayers:false})).config;
  assert.equal(effective.model,'gpt-6-astra');assert.equal(effective.features.image_generation,true);
