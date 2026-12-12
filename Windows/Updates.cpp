@@ -882,7 +882,7 @@ bool updateSelfTest(std::wstring &error) {
       try { proxyAddress(invalid); } catch (...) { rejected = true; }
       require(rejected, "Unsafe or unsupported proxy address was accepted");
     }
-    approvedUrl("https://github.com/kingduoyu/yilai-codex-switcher/releases/download/v3.4.1/YilaiCodexSwitcher.exe");
+    approvedUrl("https://github.com/kingduoyu/yilai-codex-switcher/releases/download/v3.4.2/YilaiCodexSwitcher.exe");
     approvedUrl("https://release-assets.githubusercontent.com/github-production-release-asset/1/asset?sig=test");
     approvedUrl("https://raw.githubusercontent.com/kingduoyu/yilai-codex-switcher/" +
                 std::string(40, 'a') + "/model-catalog.json");
