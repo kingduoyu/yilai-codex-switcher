@@ -567,8 +567,10 @@ model='unchanged'
             format(standalone_official).find("first-key") == std::string::npos,
         "Official switching retained an unreferenced API credential.");
   auto official_unrelated = configure_official(ccs);
-  for (const char *field : {"model", "model_catalog_json", "mcp_servers", "plugins",
-                            "cli_auth_credentials_store"})
+  check(!official_unrelated.contains("model") &&
+            official_unrelated["model_catalog_json"] == before["model_catalog_json"],
+        "Official switching retained a managed model or changed its catalog pointer.");
+  for (const char *field : {"mcp_servers", "plugins", "cli_auth_credentials_store"})
     check(official_unrelated[field] == before[field],
           "Official switching modified an unrelated setting.");
   const char *no_permissions = "model = 'gpt-6-astra'\n";
