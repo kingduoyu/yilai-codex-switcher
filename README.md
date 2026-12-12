@@ -1,4 +1,4 @@
-# 易来 Codex 配置器 v3.4.1
+# 易来 Codex 配置器 v3.4.2
 
 Windows / macOS 原生小工具：填写 API Key，一键配置易来 API 并启用生图。支持 API 与官方双向切换；常规切换不处理历史对话归属。
 
@@ -9,6 +9,8 @@ Windows / macOS 原生小工具：填写 API Key，一键配置易来 API 并启
 启动后后台检查软件新版；右上角单行显示当前版本，有新版时显示黄色圆点与新版号。点击版本菜单中的 **一键更新**，下载并校验后退出配置器，辅助程序保留旧版、替换并重新打开。失败时显示结果并保留或恢复旧版。可用 **检查更新** 重试，**更新说明** 查看新版说明。macOS 应先把应用复制到可写的 Applications 目录，不能直接在只读 DMG 内更新。
 
 点击 **更新模型** 可独立同步新模型，无需下载新版软件或填写 Key。操作前退出 Codex 和 CC-Switch，更新后重开 Codex。只更新 `CODEX_HOME/yilai-model-catalog.json`，当前模型、账号、登录和历史不变；官方模式下该目录不生效。已更新的目录会在下一次配置易来 API 时继续使用。
+
+Windows 下载优先使用 `HTTPS_PROXY` 中的 HTTP 代理地址（例如 `http://127.0.0.1:7897`，不支持代理地址内嵌账号密码），未设置时使用 Windows 系统及当前用户代理，包括自动代理。`NO_PROXY` 支持逗号分隔的域名、域名后缀、可选 `:443` 和 `*`。连接 GitHub 超时时会提示检查网络与代理；下载或校验失败不覆盖原模型目录，不修改系统代理设置。
 
 1. 完全退出 Codex 和 CC-Switch，包括后台进程。
 2. 填写 API Key，点击 **配置易来 API · 启用生图**，完成后重新打开 Codex。
@@ -60,4 +62,4 @@ Windows：pwsh -File Windows/build.ps1，运行 dist/windows/YilaiCodexSwitcher.
 
 macOS：PUBLISH_DIR="$PWD/dist" bash build-macos.sh；公开工作流构建 Intel + Apple Silicon 通用版本，执行自测、DMG 校验和截图。macOS 13+，ad-hoc 签名，未公证。
 
-本版发布证据见 releases/v3.4.1/RELEASE-MANIFEST.md。
+本版发布证据见 releases/v3.4.2/RELEASE-MANIFEST.md。

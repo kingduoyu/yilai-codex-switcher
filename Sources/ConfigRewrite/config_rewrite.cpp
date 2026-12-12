@@ -226,6 +226,17 @@ bool uses_yilai_catalog(const toml::table &scope) {
   return path.substr(separator == std::string::npos ? 0 : separator + 1) ==
          "yilai-model-catalog.json";
 }
+bool is_yilai_catalog_model(const toml::table &scope) {
+  const auto model = scope["model"].value<std::string>();
+  if (!model || model->empty())
+    return false;
+  const std::string needle = "\"slug\": \"" + *model + "\"";
+  return std::string(kModelCatalog).find(needle) != std::string::npos;
+}
+void clear_yilai_model(toml::table &scope) {
+  if (is_yilai_catalog_model(scope))
+    scope.erase("model");
+}
 void clear_yilai_catalog(toml::table &root) {
   auto *profile = active_profile(root);
   if (uses_yilai_catalog(root)) {
@@ -241,6 +252,9 @@ void clear_yilai_catalog(toml::table &root) {
   }
   if (profile && uses_yilai_catalog(*profile))
     profile->erase("model_catalog_json");
+  clear_yilai_model(root);
+  if (profile)
+    clear_yilai_model(*profile);
 }
 toml::table configure_official(const char *text) {
   auto root = toml::parse(text);
@@ -553,8 +567,10 @@ model='unchanged'
             format(standalone_official).find("first-key") == std::string::npos,
         "Official switching retained an unreferenced API credential.");
   auto official_unrelated = configure_official(ccs);
-  for (const char *field : {"model", "model_catalog_json", "mcp_servers", "plugins",
-                            "cli_auth_credentials_store"})
+  check(!official_unrelated.contains("model") &&
+            official_unrelated["model_catalog_json"] == before["model_catalog_json"],
+        "Official switching retained a managed model or changed its catalog pointer.");
+  for (const char *field : {"mcp_servers", "plugins", "cli_auth_credentials_store"})
     check(official_unrelated[field] == before[field],
           "Official switching modified an unrelated setting.");
   const char *no_permissions = "model = 'gpt-6-astra'\n";

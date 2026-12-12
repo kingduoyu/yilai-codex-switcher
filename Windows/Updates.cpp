@@ -82,6 +82,77 @@ struct Internet {
 };
 
 struct Url { std::wstring host, object; };
+std::wstring environment(const wchar_t *name) {
+  const auto size = GetEnvironmentVariableW(name, nullptr, 0);
+  if (!size) return {};
+  require(size <= 32768, "Proxy environment variable is too long");
+  std::wstring value(size, L'\0');
+  const auto count = GetEnvironmentVariableW(name, value.data(), size);
+  require(count > 0 && count < size, "Proxy environment changed; retry the update");
+  value.resize(count);
+  return value;
+}
+std::wstring lower(std::wstring value) {
+  for (auto &c : value) if (c >= L'A' && c <= L'Z') c += L'a' - L'A';
+  return value;
+}
+bool bypassProxy(const std::wstring &host, const std::wstring &list) {
+  std::size_t start = 0;
+  while (start < list.size()) {
+    const auto end = list.find(L',', start);
+    auto item = list.substr(start, end == std::wstring::npos ? end : end - start);
+    const auto first = item.find_first_not_of(L" \t\r\n");
+    if (first != std::wstring::npos) {
+      item = lower(item.substr(first, item.find_last_not_of(L" \t\r\n") - first + 1));
+      if (item == L"*") return true;
+      const auto port = item.find(L':');
+      if (port != std::wstring::npos) {
+        if (item.substr(port) != L":443") item.clear();
+        else item.resize(port);
+      }
+      if (!item.empty() && item.front() == L'.') item.erase(0, 1);
+      if (!item.empty() && (host == item ||
+          (host.size() > item.size() && host[host.size() - item.size() - 1] == L'.' &&
+           host.compare(host.size() - item.size(), item.size(), item) == 0))) return true;
+    }
+    if (end == std::wstring::npos) break;
+    start = end + 1;
+  }
+  return false;
+}
+std::wstring proxyAddress(std::wstring value) {
+  require(value.size() <= 8192, "HTTPS_PROXY is too long");
+  for (auto c : value)
+    require(c > 32 && c < 127 && c != L'\\', "Invalid HTTPS_PROXY address");
+  if (value.find(L"://") == std::wstring::npos) value = L"http://" + value;
+  URL_COMPONENTS parts{};
+  parts.dwStructSize = sizeof(parts);
+  parts.dwHostNameLength = parts.dwUrlPathLength = parts.dwExtraInfoLength = DWORD(-1);
+  parts.dwUserNameLength = parts.dwPasswordLength = DWORD(-1);
+  require(WinHttpCrackUrl(value.c_str(), DWORD(value.size()), 0, &parts) != FALSE &&
+              parts.nScheme == INTERNET_SCHEME_HTTP && parts.dwHostNameLength > 0 &&
+              parts.nPort > 0 && parts.dwUserNameLength == 0 && parts.dwPasswordLength == 0 &&
+              parts.dwExtraInfoLength == 0 && (parts.dwUrlPathLength == 0 ||
+              (parts.dwUrlPathLength == 1 && *parts.lpszUrlPath == L'/')),
+          "HTTPS_PROXY must be an HTTP proxy address without credentials, path or query");
+  const std::wstring host(parts.lpszHostName, parts.dwHostNameLength);
+  require(host.find_first_of(L";=%@") == std::wstring::npos,
+          "Invalid HTTPS_PROXY host");
+  return host + L":" + std::to_wstring(parts.nPort);
+}
+struct ProxyRoute {
+  DWORD access = WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY;
+  std::wstring name;
+};
+ProxyRoute proxyRoute(const std::wstring &host, const std::wstring &proxy,
+                      const std::wstring &bypass) {
+  if (bypassProxy(host, bypass)) return {WINHTTP_ACCESS_TYPE_NO_PROXY, {}};
+  if (!proxy.empty()) return {WINHTTP_ACCESS_TYPE_NAMED_PROXY, proxyAddress(proxy)};
+  return {};
+}
+std::string httpsTimeout() {
+  return utf8(L"\u8fde\u63a5 GitHub \u8d85\u65f6\uff0c\u8bf7\u68c0\u67e5\u7f51\u7edc\u3001Windows \u7cfb\u7edf\u4ee3\u7406\u6216 HTTPS_PROXY \u540e\u91cd\u8bd5\u3002 (Windows error 12002)");
+}
 Url approvedUrl(const std::string &url) {
   require(url.size() <= 8192 && url.rfind("https://", 0) == 0,
           "Only approved HTTPS URLs are allowed");
@@ -170,11 +241,12 @@ void CALLBACK completion(HINTERNET, DWORD_PTR context, DWORD status,
 void waitHttps(const std::shared_ptr<AsyncState> &state, DWORD expected,
                Clock::time_point deadline, DWORD operationMs) {
   const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
-  require(left > 0, "HTTPS total deadline exceeded");
+  if (left <= 0) throw std::runtime_error(httpsTimeout());
   const auto result = WaitForSingleObject(state->event.value,
       DWORD(std::min<long long>(left, operationMs)));
-  require(result != WAIT_TIMEOUT, "HTTPS request timed out");
+  if (result == WAIT_TIMEOUT) throw std::runtime_error(httpsTimeout());
   winCheck(result == WAIT_OBJECT_0, "Cannot wait for HTTPS request");
+  if (state->error == ERROR_WINHTTP_TIMEOUT) throw std::runtime_error(httpsTimeout());
   if (state->error)
     throw std::runtime_error("HTTPS request failed (Windows error " +
                              std::to_string(state->error.load()) + ")");
@@ -550,17 +622,21 @@ std::string fetchHttps(const std::string &url, std::size_t maxBytes) {
   approvedUrl(url);
   const auto deadline = Clock::now() + std::chrono::seconds(120);
   const auto agent = wide(std::string("YilaiCodexSwitcher/") + updates::Version + " updater");
-  Internet session(WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
-      WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
-  winCheck(WinHttpSetTimeouts(session.value, 5000, 10000, 10000, 15000) != FALSE,
-           "Cannot set HTTPS timeouts");
-  DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
-  winCheck(WinHttpSetOption(session.value, WINHTTP_OPTION_SECURE_PROTOCOLS,
-                            &protocols, sizeof(protocols)) != FALSE, "Cannot require modern TLS");
+  const auto proxy = environment(L"HTTPS_PROXY"), bypass = environment(L"NO_PROXY");
   auto current = url;
   for (unsigned redirects = 0; redirects <= 5; ++redirects) {
     require(Clock::now() < deadline, "HTTPS total deadline exceeded");
     const auto parsed = approvedUrl(current);
+    const auto route = proxyRoute(parsed.host, proxy, bypass);
+    // Re-evaluate NO_PROXY for each approved redirect host.
+    Internet session(WinHttpOpen(agent.c_str(), route.access,
+        route.name.empty() ? WINHTTP_NO_PROXY_NAME : route.name.c_str(),
+        WINHTTP_NO_PROXY_BYPASS, WINHTTP_FLAG_ASYNC));
+    winCheck(WinHttpSetTimeouts(session.value, 5000, 10000, 10000, 15000) != FALSE,
+             "Cannot set HTTPS timeouts");
+    DWORD protocols = WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+    winCheck(WinHttpSetOption(session.value, WINHTTP_OPTION_SECURE_PROTOCOLS,
+                              &protocols, sizeof(protocols)) != FALSE, "Cannot require modern TLS");
     Internet connection(WinHttpConnect(session.value, parsed.host.c_str(), 443, 0));
     Internet request(WinHttpOpenRequest(connection.value, L"GET", parsed.object.c_str(),
         nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
@@ -786,7 +862,27 @@ bool updateSelfTest(std::wstring &error) {
             "59b271ae1bbcb1d31d41929817f4b16fb439eb4f31520b5ad1d5ce98920a7138",
             "Binary SHA-256 vector failed");
     approvedUrl(updates::ReleaseURL); approvedUrl(updates::ChannelURL);
-    approvedUrl("https://github.com/kingduoyu/yilai-codex-switcher/releases/download/v3.4.1/YilaiCodexSwitcher.exe");
+    require(proxyRoute(L"raw.githubusercontent.com", L"", L"").access ==
+                WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+            "System proxy selection failed");
+    const auto proxy = proxyRoute(L"raw.githubusercontent.com", L"http://127.0.0.1:7897/", L"localhost");
+    require(proxy.access == WINHTTP_ACCESS_TYPE_NAMED_PROXY && proxy.name == L"127.0.0.1:7897" &&
+                proxyAddress(L"proxy.example:8080") == L"proxy.example:8080",
+            "HTTPS_PROXY selection failed");
+    for (const auto *bypass : {L"*", L"raw.githubusercontent.com", L" .GitHubUserContent.com:443, localhost "})
+      require(proxyRoute(L"raw.githubusercontent.com", L"not a proxy", bypass).access ==
+                  WINHTTP_ACCESS_TYPE_NO_PROXY, "NO_PROXY selection failed");
+    for (const auto *bypass : {L"github.com", L"usercontent.com", L"githubusercontent.com:80", L" , localhost,"})
+      require(!bypassProxy(L"raw.githubusercontent.com", bypass), "NO_PROXY matched an unrelated host");
+    for (const auto *invalid : {L"socks5://127.0.0.1:7897", L"https://proxy.example:8080",
+        L"http://user:secret@proxy.example:8080", L"http://proxy.example/path",
+        L"http://proxy.example?secret", L"http://proxy.example#fragment", L"proxy.example;evil:8080",
+        L"http://proxy.example:0", L"proxy.example\r\nHeader: injected"}) {
+      bool rejected = false;
+      try { proxyAddress(invalid); } catch (...) { rejected = true; }
+      require(rejected, "Unsafe or unsupported proxy address was accepted");
+    }
+    approvedUrl("https://github.com/kingduoyu/yilai-codex-switcher/releases/download/v3.4.2/YilaiCodexSwitcher.exe");
     approvedUrl("https://release-assets.githubusercontent.com/github-production-release-asset/1/asset?sig=test");
     approvedUrl("https://raw.githubusercontent.com/kingduoyu/yilai-codex-switcher/" +
                 std::string(40, 'a') + "/model-catalog.json");
