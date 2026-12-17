@@ -199,7 +199,7 @@ final class PlatformService {
         guard try snapshot(catalogURL) == before else {
             throw AppError(message: "模型目录已被其他程序改动，请关闭后重试。")
         }
-        if before != data { try write(data, catalogURL) }
+        if before != updated.data { try write(updated.data, catalogURL) }
         return OperationOutcome(
             message: "模型目录已更新（\(updated.ids.count) 个模型）。当前连接保持不变；官方连接下目录暂不启用。",
             warning: false)

@@ -1,5 +1,6 @@
 #pragma once
 #include "vendor/json.hpp"
+#include <algorithm>
 #include <array>
 #include <regex>
 #include <set>
@@ -8,7 +9,7 @@
 
 namespace updates {
 using Json = nlohmann::json;
-inline constexpr char Version[] = "3.4.3";
+inline constexpr char Version[] = "3.4.4";
 inline constexpr char ReleaseURL[] = "https://api.github.com/repos/kingduoyu/yilai-codex-switcher/releases/latest";
 inline constexpr char ChannelURL[] = "https://raw.githubusercontent.com/kingduoyu/yilai-codex-switcher/main/model-channel.json";
 inline void require(bool value, const char *message) {
@@ -20,7 +21,10 @@ inline std::array<int, 3> version(std::string value) {
   require(std::regex_match(value, match, std::regex("([0-9]{1,4})\\.([0-9]{1,4})\\.([0-9]{1,4})")), "Invalid release version");
   return {std::stoi(match[1]), std::stoi(match[2]), std::stoi(match[3])};
 }
-inline Json catalog(const std::string &text) {
+inline bool retiredModel(const std::string &id) {
+  return id == "gpt-5.6" || id.rfind("gpt-5.6-", 0) == 0;
+}
+inline Json catalog(const std::string &text, std::string *activeBytes = nullptr) {
   require(text.size() <= 4 * 1024 * 1024 && text.find('\0') == std::string::npos, "Invalid catalog size/encoding");
   auto value = Json::parse(text);
   require(value.is_object() && value.contains("models") && value["models"].is_array() &&
@@ -34,6 +38,16 @@ inline Json catalog(const std::string &text) {
             model.at("context_window").get<long long>() > 0 && model.at("supported_reasoning_levels").is_array() &&
             model.at("model_messages").is_object(), "Incomplete model metadata");
   }
+  // Older clients cached hidden 5.6 records. Validate first, then remove only
+  // that family before displaying, comparing or persisting the catalog.
+  auto &models = value["models"];
+  const auto end = std::remove_if(models.begin(), models.end(), [](const Json &model) {
+    return retiredModel(model.at("slug").get_ref<const std::string &>());
+  });
+  const bool changed = end != models.end();
+  if (changed) models.erase(end, models.end());
+  require(!models.empty(), "No active models in catalog");
+  if (activeBytes) *activeBytes = changed ? value.dump() : text;
   return value;
 }
 inline void additive(const Json &before, const Json &after) {

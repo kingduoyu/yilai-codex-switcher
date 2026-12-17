@@ -600,8 +600,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int show) {
       const std::wstring state(argv[i]);
       if (state == L"--update-state") {
         latest.available = true;
-        latest.version = L"v3.4.3";
-        SetWindowTextW(GetDlgItem(window, Software), L"有新版本 v3.4.3");
+        latest.version = L"v3.4.5";
+        SetWindowTextW(GetDlgItem(window, Software), L"有新版本 v3.4.5");
         updateText = L"新版本可用";
       } else if (state == L"--error-state") {
         failed = true;

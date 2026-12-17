@@ -1,4 +1,4 @@
-# 易来 Codex 配置器 v3.4.3
+# 易来 Codex 配置器 v3.4.4
 
 Windows / macOS 原生小工具：填写 API Key，一键配置易来 API 并启用生图。支持 API 与官方双向切换；常规切换不处理历史对话归属。
 
@@ -8,9 +8,11 @@ Windows / macOS 原生小工具：填写 API Key，一键配置易来 API 并启
 
 启动后后台检查软件新版；右上角单行显示当前版本，有新版时显示黄色圆点与新版号。点击版本菜单中的 **一键更新**，下载并校验后退出配置器，辅助程序保留旧版、替换并重新打开。失败时显示结果并保留或恢复旧版。可用 **检查更新** 重试，**更新说明** 查看新版说明。macOS 应先把应用复制到可写的 Applications 目录，不能直接在只读 DMG 内更新。
 
+从 v3.4.3 或更早版本升级时，请先更新配置器。原来选用 5.6 的用户可在 Codex 中改选 6.2 Sol。仅更新模型目录不会改写当前选择。
+
 无需退出 Codex 或 CC-Switch。在配置器中点击 **更新模型**，成功后重开 Codex。新增模型和已有模型的上下文修正都通过此按钮同步，无需升级配置器或重新填写 Key。只更新 `CODEX_HOME/yilai-model-catalog.json`，当前模型、账号、登录和历史不变；官方模式下该目录不生效。已更新的目录会在下一次配置易来 API 时继续使用。
 
-维护模型目录时，按型号分别核对 [官方 Codex 模型文档](https://learn.chatgpt.com/docs/models) 的默认上下文（`context_window`）和可配置上限（`max_context_window`）。不要把 API 最大容量或界面显示的可用容量当作默认值。记录核对日期、来源和两个值。例如 2026-12-12 核对的 GPT-6.3 Astra（目录修订版 5）默认值为 272000，上限为 872000。 维护范围为 6、6.1、6.2 各代官方已发布的非 Luna 型号及 6.3 Astra。官方未提供默认窗口时用 272000，不以此推断最大值。5.6 仅保留隐藏记录以兼容旧客户端。目录修订版 6（2026-12-12）：6.1 Sol 默认 500000，6.1 Terra 按兜底规则取 272000。
+维护模型目录时，按型号分别核对 [官方 Codex 模型文档](https://learn.chatgpt.com/docs/models) 的默认上下文（`context_window`）和可配置上限（`max_context_window`）。不要把 API 最大容量或界面显示的可用容量当作默认值。记录核对日期、来源和两个值。例如 2026-12-12 核对的 GPT-6.3 Astra（目录修订版 5）默认值为 272000，上限为 872000。 维护范围为 6、6.1、6.2 各代官方已发布的非 Luna 型号及 6.3 Astra。官方未提供默认窗口时用 272000，不以此推断最大值。自 v3.4.4 起，内置目录和模型列表移除 GPT-5.6 系列；读取旧目录时自动过滤这些记录。目录修订版 6（2026-12-12）：6.1 Sol 默认 500000，6.1 Terra 按兜底规则取 272000。
 
 Windows 下载优先使用 `HTTPS_PROXY` 中的 HTTP 代理地址（例如 `http://127.0.0.1:7897`，不支持代理地址内嵌账号密码），未设置时使用 Windows 系统及当前用户代理，包括自动代理。`NO_PROXY` 支持逗号分隔的域名、域名后缀、可选 `:443` 和 `*`。连接 GitHub 超时时会提示检查网络与代理；下载或校验失败不覆盖原模型目录，不修改系统代理设置。
 
@@ -23,7 +25,7 @@ Windows 下载优先使用 `HTTPS_PROXY` 中的 HTTP 代理地址（例如 `http
 ## 配置与兼容
 
 - 使用 CCS 兼容的 custom provider，供应商节点写入独立 bearer token，requires_openai_auth=false，启用生图并将当前 CODEX_HOME/auth.json 移入系统回收站或废纸篓。不生成固定名称的登录备份，已有 auth.json.yilai-disabled 不参与切换，也不阻止配置。
-- 写入内置的 5.6 Sol、6 Sol、6.1 Sol、5.6 Terra、6 Astra 五个模型和模型目录指向；保留已有合法模型选择，否则默认 5.6 Sol。保留推理档位、MCP、权限等无关配置。配置未显式写权限时，沿用 Codex 桌面端已保存的完全访问模式，不降级为审批模式。
+- 内置 6 Sol、6 Astra、6.1 Sol、6.1 Terra、6.2 Sol、6.2 Astra 和 6.3 Astra。配置易来 API 时保留目录内已有选择，无选择或原模型已移除时默认使用 6.2 Sol。保留推理档位、MCP、权限等无关配置。配置未显式写权限时，沿用 Codex 桌面端已保存的完全访问模式，不降级为审批模式。
 - 主按钮先完成本地连接、模型目录和登录文件处理，再启动隔离的 Codex app-server 做只读最终探测。探测核对实际 provider、地址、认证、模型目录、生图开关和生图授权，并指出覆盖来源；探测或功能冲突不回滚已完成的 API 配置，也不自动修改项目/profile/启动参数。
 - 同一 CODEX_HOME 的配置操作互斥。请勿在写入过程中启动 Codex/CCS。默认使用用户 .codex；设置 CODEX_HOME 时跟随它。
 - 官方切换拒绝含 NUL 的异常配置；写入与回滚前检查文件状态，检测到外部修改时不覆盖。其他 profile 引用的原连接保留，当前 custom/yilai 官方别名不带第三方凭据。
@@ -38,11 +40,11 @@ API 和官方切换不扫描、迁移、恢复或检查历史对话归属，不�
 
 先在 CCS 选择 API 供应商，再运行本配置器，完成后重启 Codex。不要在 CCS 仍选中官方时用外部工具改写连接：CCS 后续可能把磁盘配置回存到当前官方条目。本版不修改 CCS 数据库；若 CCS 使用的配置目录、项目配置、profile、启动参数或托管配置造成最终冲突，配置器会保留 API 配置并直接显示原因。
 
-首次配置写入内置五个模型；已有合法更新目录时继续使用该目录。配置按钮不依赖网络；独立“更新模型”从公开 `model-channel.json` 获取不可变提交的目录，核对 SHA-256、结构和已有模型，失败不覆盖原目录。配置更新根配置和当前 profile 的目录指向；其他目录文件不删除。若有其他来源覆盖，最终探测会报告来源，不会因探测不通过而恢复旧连接。
+首次配置写入内置七个模型；已有合法更新目录时继续使用该目录。配置按钮不依赖网络；独立“更新模型”从公开 `model-channel.json` 获取不可变提交的目录，核对 SHA-256、结构和已有模型，失败不覆盖原目录。配置更新根配置和当前 profile 的目录指向；其他目录文件不删除。若有其他来源覆盖，最终探测会报告来源，不会因探测不通过而恢复旧连接。
 
 ## 维护更新
 
-新增模型：编辑 `model-catalog.json`，在 `main` 运行 `pwsh -File Tools/Publish-ModelCatalog.ps1` 校验，再以 `-Publish` 发布目录（支持 `-WhatIf`）。工具先提交并推送目录，再发布指向该不可变提交的频道及校验值，不打软件版本标签、不创建软件 Release。不得移除已有模型或带入其他未提交改动；发布中断时先核对已有提交及频道，不机械重发。软件版本中的内置目录仍独立保留，供离线首次配置使用。
+新增模型：编辑 `model-catalog.json`，在 `main` 运行 `pwsh -File Tools/Publish-ModelCatalog.ps1` 校验，再以 `-Publish` 发布目录（支持 `-WhatIf`）。工具先提交并推送目录，再发布指向该不可变提交的频道及校验值，不打软件版本标签、不创建软件 Release。除已退役的 GPT-5.6 系列外，不得移除已有模型或带入其他未提交改动；发布中断时先核对已有提交及频道，不机械重发。软件版本中的内置目录仍独立保留，供离线首次配置使用。
 
 软件更新仍使用 GitHub stable latest Release。必须同时上传固定名称 `YilaiCodexSwitcher.exe`、`YilaiCodexSwitcher-macOS-universal.dmg` 和自动更新用的 `YilaiCodexSwitcher-macOS-universal.zip`；三者来自同一源码。更新器核对 GitHub 附件的 SHA-256、大小、固定仓库 URL 和实际程序版本，不安装预发布或旧版。Windows 更新辅助程序随 EXE 内嵌，macOS 辅助程序随应用生成；都保留回退副本，不触碰 Codex 数据。传输依赖 HTTPS 与 GitHub 发布权限，未增加独立代码签名服务。
 
@@ -64,4 +66,4 @@ Windows：pwsh -File Windows/build.ps1，运行 dist/windows/YilaiCodexSwitcher.
 
 macOS：PUBLISH_DIR="$PWD/dist" bash build-macos.sh；公开工作流构建 Intel + Apple Silicon 通用版本，执行自测、DMG 校验和截图。macOS 13+，ad-hoc 签名，未公证。
 
-本版发布证据见 releases/v3.4.3/RELEASE-MANIFEST.md。
+各版发布证据见 releases/ 下对应版本的 RELEASE-MANIFEST.md。

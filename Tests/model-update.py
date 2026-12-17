@@ -31,6 +31,15 @@ with tempfile.TemporaryDirectory(prefix="model-update-", dir=repo / "dist") as f
         result = subprocess.run([driver, "models", str(home), str(source)], capture_output=True, encoding="utf-8")
         assert (result.returncode == 0) == ok, result.stdout + result.stderr
 
+    retired = ["gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]
+    assert not any(m["slug"].startswith("gpt-5.6") for m in base["models"])
+    legacy = json.loads(json.dumps(base))
+    legacy["models"].extend(dict(model, slug=slug) for slug in retired)
+    catalog.write_text(json.dumps(legacy), encoding="utf-8")
+    apply(base)
+    assert json.loads(catalog.read_text()) == base
+    apply(legacy)
+    assert json.loads(catalog.read_text()) == base, "Retired models reappeared"
     apply(added)
     for path, data in before.items():
         if path != catalog:
@@ -54,4 +63,11 @@ with tempfile.TemporaryDirectory(prefix="model-update-", dir=repo / "dist") as f
     assert result.returncode == 0, result.stdout + result.stderr
     assert "synthetic-future-model" in (home / "config.toml").read_text(encoding="utf-8")
     assert catalog.read_bytes() == updated
+    legacy["models"].append(model)
+    catalog.write_text(json.dumps(legacy), encoding="utf-8")
+    (home / "config.toml").write_text(config.replace("synthetic-future-model", "gpt-5.6-sol"), encoding="utf-8")
+    result = subprocess.run([driver, "configure", str(home), "--auto-runtime"], capture_output=True, encoding="utf-8")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "gpt-6.2-sol" in (home / "config.toml").read_text(encoding="utf-8")
+    assert json.loads(catalog.read_text()) == added
     print("PASS: model-only update preserves auth/config/history; stale/duplicate catalogs rejected; later API configuration retains new model")

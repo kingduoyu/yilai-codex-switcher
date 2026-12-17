@@ -14,6 +14,7 @@ try {
     if (-not $catalog.models -or $catalog.models.Count -gt 100) { throw 'Invalid model catalog' }
     $seen = [Collections.Generic.HashSet[string]]::new()
     foreach ($model in $catalog.models) {
+        if ($model.slug -match '^gpt-5\.6(?:-|$)') { throw "Retired model: $($model.slug)" }
         if ($model.slug -notmatch '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$' -or
             -not $seen.Add($model.slug) -or -not $model.display_name -or
             $model.display_name -isnot [string] -or
@@ -23,6 +24,8 @@ try {
     }
     $before = (GitChecked @('show', 'HEAD:model-catalog.json') | Out-String) | ConvertFrom-Json -Depth 100
     foreach ($model in $before.models) {
+        # v3.4.4 retires the 5.6 family. All other removals still fail closed.
+        if ($model.slug -match '^gpt-5\.6(?:-|$)') { continue }
         if (-not $seen.Contains($model.slug)) { throw "Catalog removes model: $($model.slug)" }
     }
     $current = Get-Content model-channel.json -Raw | ConvertFrom-Json

@@ -231,7 +231,7 @@ bool is_yilai_catalog_model(const toml::table &scope) {
   if (!model || model->empty())
     return false;
   const std::string needle = "\"slug\": \"" + *model + "\"";
-  return std::string(kModelCatalog).find(needle) != std::string::npos;
+  return updates::retiredModel(*model) || std::string(kModelCatalog).find(needle) != std::string::npos;
 }
 void clear_yilai_model(toml::table &scope) {
   if (is_yilai_catalog_model(scope))
@@ -335,7 +335,7 @@ void self_test() {
   check(catalogRoot["model_catalog_json"] == catalogPath &&
         catalogRoot["profiles"]["work"]["model_catalog_json"] == catalogPath &&
         catalogRoot["profiles"]["other"]["model_catalog_json"] == "keep.json" &&
-        catalogRoot["model"] == "gpt-5.6-sol", "Catalog path/profile/default model mismatch.");
+        catalogRoot["model"] == "gpt-6.2-sol", "Catalog path/profile/default model mismatch.");
 
   for (const char *input : {"model='gpt-6.1-sol'\n",
                             "profile='work'\n[profiles.work]\nmodel='gpt-6.1-sol'\n"}) {
@@ -913,7 +913,7 @@ extern "C" char *yilai_configure_catalog_data(const char *configured, const char
     bool supported = false;
     for (const auto &entry : models["models"]) if (entry["slug"] == model) supported = true;
     if (!supported) {
-      modelScope.insert_or_assign("model", "gpt-5.6-sol");
+      modelScope.insert_or_assign("model", "gpt-6.2-sol");
     }
     auto *result = copy_string(format(root));
     if (!result) throw std::runtime_error("Out of memory.");
@@ -937,7 +937,17 @@ template <typename F> char *update_json(char **error, F operation) {
 }
 }
 extern "C" char *yilai_validate_catalog(const char *catalog, char **error) {
-  return update_json(error, [&] { return updates::catalog(catalog ? catalog : ""); });
+  if (error) *error = nullptr;
+  try {
+    std::string active;
+    updates::catalog(catalog ? catalog : "", &active);
+    auto *result = copy_string(active);
+    if (!result) throw std::runtime_error("Out of memory.");
+    return result;
+  } catch (const std::exception &failure) {
+    if (error) *error = copy_string(failure.what());
+    return nullptr;
+  }
 }
 extern "C" char *yilai_update_release(const char *json, const char *asset, char **error) {
   return update_json(error, [&] { return updates::release(json ? json : "", asset ? asset : ""); });

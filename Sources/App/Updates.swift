@@ -51,7 +51,7 @@ struct ValidatedCatalog {
 }
 
 enum UpdateProtocol {
-    static let version = "3.4.3"
+    static let version = "3.4.4"
     static let bundleID = "com.yilai.codex-switcher"
     static let asset = "YilaiCodexSwitcher-macOS-universal.zip"
     static let releaseURL = URL(string: "https://api.github.com/repos/kingduoyu/yilai-codex-switcher/releases/latest")!
@@ -106,7 +106,7 @@ enum UpdateProtocol {
         guard !ids.isEmpty, ids.count == models.count else {
             throw AppError(message: "模型标识无效或重复。")
         }
-        return ValidatedCatalog(data: data, models: models, ids: ids)
+        return ValidatedCatalog(data: result, models: models, ids: ids)
     }
 
     static func builtinCatalog() throws -> ValidatedCatalog {
@@ -762,6 +762,13 @@ func updateSelfTest() throws {
     let validated = try UpdateProtocol.catalog(expandedData)
     try validated.requireIncluding(builtin.ids)
     try check(validated.models.contains { $0.slug == newID }, "Validated model list lost the added model")
+    var legacy = expanded
+    var retired = added
+    retired["slug"] = "gpt-5.6-terra"
+    legacy["models"] = models + [retired]
+    let cleaned = try UpdateProtocol.catalog(json(legacy))
+    try check(cleaned.ids == validated.ids && !String(decoding: cleaned.data, as: UTF8.self).contains("gpt-5.6-terra"),
+              "Retired model survived legacy catalog migration")
     var duplicated = expanded
     duplicated["models"] = models + [added]
     try rejected("Duplicate model id accepted") { _ = try UpdateProtocol.catalog(json(duplicated)) }

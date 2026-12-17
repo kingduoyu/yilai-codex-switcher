@@ -70,7 +70,8 @@ try{
  facts.models=models.data.map(m=>m.model??m.id);
  const expected=JSON.parse(await readFile(new URL('../model-catalog.json',import.meta.url),'utf8')).models;
  assert.deepEqual([...facts.models].sort(),expected.map(m=>m.slug).sort());
- for(const id of ['gpt-5.6-sol','gpt-6-sol','gpt-6.1-sol','gpt-5.6-terra','gpt-6-astra'])assert(facts.models.includes(id));
+ assert(facts.models.includes('gpt-6.2-sol'));
+ assert(!facts.models.some(id=>/^gpt-5\.6(?:-|$)/.test(id)));
  const effective=(await server.request('config/read',{includeLayers:false})).config;
  assert.equal(effective.model,'gpt-6-astra');assert.equal(effective.features.image_generation,true);
  assert.equal(effective.model_catalog_json.replaceAll('\\','/'),path.join(home,'yilai-model-catalog.json').replaceAll('\\','/'));
@@ -106,7 +107,17 @@ db.execute('update threads set model_provider=? where id=?',('yilai',tid));db.co
  operation('configure');
  await writeFile(path.join(home,'config.toml'),configured.replaceAll('https://api.yilai-ai.com','http://127.0.0.1:'+port+'/v1'));
  server=await new Server().init();
- await server.request('thread/resume',{threadId:id,cwd:home,model:'gpt-6-astra',modelProvider:'custom',approvalPolicy:'never',sandbox:'read-only'});
+ const resume={threadId:id,cwd:home,model:'gpt-6-astra',modelProvider:'custom',approvalPolicy:'never',sandbox:'read-only'};
+ try {
+   await server.request('thread/resume',resume);
+ } catch (error) {
+   // Recent Codex builds pin the stored provider. Verify the legacy alias
+   // against the same mock endpoint without rewriting the saved thread.
+   assert.match(error.message,/Cannot change this thread's model provider from .yilai. to .custom. on resume/);
+   const resumed=await server.request('thread/resume',{...resume,modelProvider:'yilai'});
+   assert.equal(resumed.thread.modelProvider,'yilai');
+   facts.resumedWithStoredProvider=true;
+ }
  await server.turn(id,'Resume synthetic conversation');
  await server.close();server=null;
  await mkdir(path.join(home,'yilai-history-backups'),{recursive:true});
@@ -125,7 +136,7 @@ db.execute('update threads set model_provider=? where id=?',('yilai',tid));db.co
  await writeFile(path.join(home,'config.toml'),'invalid=[TOML');
  const rejected=spawnSync(driver,['configure',home],{encoding:'utf8',windowsHide:true});assert.notEqual(rejected.status,0);assert.equal(await readFile(path.join(home,'auth.json'),'utf8'),retainedAuth);
   await assert.rejects(access(path.join(home,'yilai-switcher-logs')));
-  facts.passed=['API-only configuration and idempotence','managed five-model catalog installed; external catalog bytes retained','legacy history preserved during official switching','API bearer authentication without official login','native image tool and image header','real mock response via configured API','local configuration leaves existing/malformed history untouched','reset only disables configuration and preserves auth/history','invalid config fails without auth changes','operations create no process logs'];
+  facts.passed=['API-only configuration and idempotence','managed catalog installed without retired models; external catalog bytes retained','legacy history preserved during official switching','API bearer authentication without official login','native image tool and image header','real mock response via configured API','local configuration leaves existing/malformed history untouched','reset only disables configuration and preserves auth/history','invalid config fails without auth changes','operations create no process logs'];
  facts.status='passed';await writeFile(path.join(root,'result.json'),JSON.stringify(facts,null,2));console.log(JSON.stringify(facts,null,2));
 }catch(error){await writeFile(path.join(root,'failure.json'),JSON.stringify({error:String(error),stack:error.stack,stderr:server?.stderr},null,2));throw error;}
 finally{if(server)await server.close();mock.closeAllConnections();await new Promise(r=>mock.close(r));}

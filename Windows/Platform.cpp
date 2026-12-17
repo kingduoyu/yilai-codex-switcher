@@ -207,18 +207,19 @@ static RunResult writeModelCatalog(const fs::path &root, const std::string &data
   regular(path);
   const bool existed = fs::exists(path);
   const auto before = existed ? read(path) : std::string();
-  const auto incoming = updates::catalog(data);
+  std::string active;
+  const auto incoming = updates::catalog(data, &active);
   updates::additive(updates::catalog(yilai_model_catalog()), incoming);
   if (existed) updates::additive(updates::catalog(before), incoming);
   const auto config = root / L"config.toml";
   regular(config);
   const auto configBefore = fs::exists(config) ? read(config) : std::string();
-  if (before == data) return {L"模型目录已是最新。", false};
+  if (before == active) return {L"模型目录已是最新。", false};
   ensure(fs::exists(path) == existed && (existed ? read(path) : "") == before,
          "模型目录已被其他程序改动，请重试。");
   ensure((fs::exists(config) ? read(config) : "") == configBefore,
          "配置已被其他程序改动，请重试。");
-  atomic(path, data);
+  atomic(path, active);
   const bool api = yilai_config_mode(configBefore.c_str()) == 1;
   return {L"已更新 " + std::to_wstring(incoming["models"].size()) +
           L" 个模型。" + (api ? L"请重新打开 Codex。" : L"配置易来 API 后生效。"), false};
@@ -307,9 +308,10 @@ static RunResult perform(Action action, const fs::path &root,
   std::string catalogAfter(yilai_model_catalog());
   if (hadCatalog) {
     try {
-      const auto cached = updates::catalog(catalogBefore);
+      std::string active;
+      const auto cached = updates::catalog(catalogBefore, &active);
       updates::additive(updates::catalog(catalogAfter), cached);
-      catalogAfter = catalogBefore;
+      catalogAfter = std::move(active);
     } catch (...) { /* Invalid old catalogs fall back to the bundled catalog. */ }
   }
   char *catalogError = nullptr;
