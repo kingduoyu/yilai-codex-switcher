@@ -10,7 +10,7 @@ final class Controller: ObservableObject {
     @Published var message = "准备就绪。"
     @Published var mode = ""
     @Published var models: [CatalogModel] = []
-    @Published var inspectedModelID = ""
+    @Published var inspectedModelID = "gpt-6.2-sol"
     @Published var checkingUpdate = false
     @Published var release: SoftwareRelease?
     @Published var updateMessage = "启动后检查更新"
