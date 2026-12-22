@@ -4,6 +4,7 @@
 #include "Updates.h"
 #include "../Sources/Shared/update_protocol.hpp"
 #include "ConfigRewrite.h"
+#include "HistoryRepair.h"
 #include "Diagnostics.h"
 #include "OperationGuard.h"
 #include "ConfigSources.h"
@@ -247,6 +248,15 @@ static RunResult perform(Action action, const fs::path &root,
     log.step("download_catalog", "下载并校验模型目录");
     return writeModelCatalog(root, downloadModels().data);
   }
+  if (action == Action::RepairHistory) {
+    log.step("repair_history", "修复旧对话归属");
+    char *error = nullptr;
+    Buffer result(yilai_repair_history(utf8(root.wstring()).c_str(), &error), yilai_config_free);
+    Buffer detail(error, yilai_config_free);
+    ensure(result != nullptr, detail ? detail.get() : "旧对话修复失败");
+    auto report = Json::parse(result.get());
+    return {wide(report.at("message").get<std::string>()), report.at("warning").get<bool>()};
+  }
   if (action == Action::Official) {
     log.step("official_config", "切换官方连接");
     regular(config);
@@ -326,6 +336,7 @@ static RunResult perform(Action action, const fs::path &root,
   const bool hadAuth = fs::exists(authPath);
   const auto authBefore = hadAuth ? read(authPath) : "";
   bool wroteConfig = false, removedAuth = false, wroteCatalog = false;
+  std::wstring historyIssue;
   try {
     log.step("write_catalog", "写入模型目录");
     ensure(fs::exists(catalogPath) == hadCatalog && (hadCatalog ? read(catalogPath) : "") == catalogBefore, "模型目录已被其他程序改动");
@@ -393,6 +404,23 @@ static RunResult perform(Action action, const fs::path &root,
       throw std::runtime_error("切换未完成且回滚不完整，请保留历史备份并联系支持。原始原因：" + originalError);
     throw;
   }
+  if (action == Action::Configure) {
+    log.step("repair_history", "同步旧对话归属");
+    char *historyError = nullptr;
+    Buffer historyResult(yilai_repair_history(utf8(root.wstring()).c_str(), &historyError), yilai_config_free);
+    Buffer historyDetail(historyError, yilai_config_free);
+    if (!historyResult) {
+      historyIssue = L"旧对话未同步：" + wide(historyDetail ? historyDetail.get() : "请稍后使用“修复旧对话”重试");
+    } else {
+      try {
+        const auto report = Json::parse(historyResult.get());
+        if (report.value("warning", false))
+          historyIssue = wide(report.value("message", std::string("部分旧对话未同步")));
+      } catch (...) {
+        historyIssue = L"旧对话同步结果无法读取，请稍后重试";
+      }
+    }
+  }
   std::string effectiveIssue;
   if (probeRuntime || !runtimeOverride.empty()) {
     log.step("verify_effective", "核验最终生效配置");
@@ -424,12 +452,14 @@ static RunResult perform(Action action, const fs::path &root,
                    L"。不会回滚连接，请截图此提示。";
     return {message, true};
   }
+  if (!historyIssue.empty())
+    return {L"API 已配置。" + historyIssue + L" 请重新打开 Codex。", true};
   return {L"API 已配置，最终探测确认连接、模型和生图均已生效。请重新打开 Codex。", false};
 }
 RunResult run(Action action, const fs::path &root, const std::wstring &input,
               bool probeRuntime, const fs::path &runtimeOverride,
               std::function<void(const std::wstring &)> progress) {
-  const char *name = action == Action::Configure ? "configure_api" : action == Action::Official ? "official" : action == Action::UpdateModels ? "update_models" : "reset_config";
+  const char *name = action == Action::Configure ? "configure_api" : action == Action::Official ? "official" : action == Action::RepairHistory ? "repair_history" : action == Action::UpdateModels ? "update_models" : "reset_config";
   OperationLog log{yilai_diagnostic_begin(utf8(root.wstring()).c_str(), name,
                                           utf8(input).c_str())};
   log.progress = std::move(progress);
@@ -453,7 +483,7 @@ RunResult run(Action action, const fs::path &root, const std::wstring &input,
 bool selfTest(std::wstring &error) {
   try {
     ensure(updateSelfTest(error), "Update self-test failed");
-    for (auto test : {yilai_config_self_test, yilai_diagnostic_self_test}) {
+    for (auto test : {yilai_config_self_test, yilai_history_repair_self_test, yilai_diagnostic_self_test}) {
       char *detail = nullptr;
       int ok = test(&detail);
       Buffer message(detail, yilai_config_free);

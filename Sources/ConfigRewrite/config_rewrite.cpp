@@ -208,6 +208,7 @@ toml::table configure(const char *text, const char *key) {
     toml::table provider{{"name", "易来 API"},
                          {"base_url", "https://api.yilai-ai.com"},
                          {"wire_api", "responses"},
+                         {"supports_websockets", false},
                          {"requires_openai_auth", false},
                          {"experimental_bearer_token", token}};
     table_at(provider, "http_headers")
@@ -215,6 +216,8 @@ toml::table configure(const char *text, const char *key) {
                           "local-image-extension");
     install_custom(root, std::move(provider));
     clear_active_connection_constraints(root);
+    (active_profile(root) ? *active_profile(root) : root)
+        .insert_or_assign("forced_login_method", "api");
     enhance(root);
     table_at(root, "model_providers").insert_or_assign("yilai", *selected_provider(root));
   return root;
@@ -287,6 +290,8 @@ toml::table configure_official(const char *text) {
   }
   providers.insert_or_assign("yilai", provider);
   clear_active_connection_constraints(root);
+    (active_profile(root) ? *active_profile(root) : root)
+        .insert_or_assign("forced_login_method", "chatgpt");
   clear_yilai_catalog(root);
   return root;
 }
@@ -393,7 +398,13 @@ enabled = true
   check(connected["model_providers"]["spare"] ==
             before["model_providers"]["spare"],
         "Inactive provider changed.");
+  check(connected["profiles"]["work"]["forced_login_method"] == "api" &&
+            connected["model_providers"]["custom"]["supports_websockets"] == false,
+        "API route did not force API auth or disable WebSockets.");
   auto standalone = configure("model = 'gpt-6-astra'\n", "first-key");
+  check(standalone["forced_login_method"] == "api" &&
+            standalone["model_providers"]["custom"]["supports_websockets"] == false,
+        "Standalone API route did not force API auth or disable WebSockets.");
   for (int i = 0; i < 8; ++i)
     check(configure(format(standalone).c_str(), "first-key") ==
               standalone,

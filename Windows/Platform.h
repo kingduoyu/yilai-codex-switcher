@@ -3,7 +3,7 @@
 #include <string>
 #include <functional>
 namespace app {
-enum class Action { Configure, Official, Cleanup, UpdateModels };
+enum class Action { Configure, Official, Cleanup, RepairHistory, UpdateModels };
 struct RunResult {
   std::wstring message;
   bool warning = false;
